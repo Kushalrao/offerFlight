@@ -1,37 +1,48 @@
-# OfferFlight - Cheapest Flight Date Search
+# OfferFlight ✈️
 
-A SwiftUI iOS app that helps users find the cheapest flight dates using the Amadeus Flight Cheapest Date Search API.
+A comprehensive iOS travel app built with SwiftUI that provides flight tracking, hotel search, weather information, and activity recommendations.
 
 ## Features
 
-- **Flight Date Search**: Find the cheapest flight dates between any two airports
-- **Flexible Search Options**: 
-  - Round-trip or one-way flights
-  - Date ranges for departure
-  - Trip duration (for round-trip)
-  - Direct flights only filter
-  - Maximum price filter
-  - Multiple result grouping options (Date, Duration, Week)
-- **Airport Selection**: Easy airport picker with popular destinations
-- **Modern UI**: Clean, intuitive interface with real-time search results
-- **Error Handling**: Comprehensive error handling and user feedback
+- 🛫 **Flight Tracking**: Real-time flight tracking using FlightAware API
+- 🏨 **Hotel Search**: Find and compare hotels with Google Places API
+- 🌤️ **Weather Information**: Current weather and forecasts
+- 🎯 **Activity Search**: Discover local activities and attractions
+- 📱 **Modern UI**: Beautiful SwiftUI interface with responsive design
 
-## Setup Instructions
+## Prerequisites
 
-### 1. Get Amadeus API Credentials
+- iOS 15.0+
+- Xcode 15.0+
+- Swift 5.9+
 
-1. Visit [Amadeus Developers](https://developers.amadeus.com/)
-2. Create an account and register a new application
-3. Get your API Key and API Secret from the dashboard
+## Setup
 
-### 2. Configure API Credentials
+### 1. Clone the Repository
 
-1. Open `offerFlight/Configuration/APIConfiguration.swift`
-2. Replace the placeholder values:
-   ```swift
-   static let amadeusAPIKey = "YOUR_ACTUAL_API_KEY"
-   static let amadeusAPISecret = "YOUR_ACTUAL_API_SECRET"
+```bash
+git clone https://github.com/Kushalrao/offerFlight.git
+cd offerFlight
+```
+
+### 2. API Keys Configuration
+
+1. Copy the example environment file:
+   ```bash
+   cp .env.example .env
    ```
+
+2. Get your API keys from the following services:
+   - **FlightAware**: [Get API Key](https://flightaware.com/aeroapi/)
+   - **OpenAI**: [Get API Key](https://platform.openai.com/api-keys)
+   - **Amadeus**: [Get API Keys](https://developers.amadeus.com/)
+   - **Google Places**: [Get API Key](https://developers.google.com/maps/documentation/places/web-service/get-api-key)
+   - **OpenWeather**: [Get API Key](https://openweathermap.org/api)
+
+3. Replace the placeholder API keys in the configuration files:
+   - `offerFlight/Configuration/FlightAwareConfiguration.swift`
+   - `offerFlight/Configuration/OpenAIConfiguration.swift`
+   - `offerFlight/Configuration/APIConfiguration.swift`
 
 ### 3. Build and Run
 
@@ -39,107 +50,65 @@ A SwiftUI iOS app that helps users find the cheapest flight dates using the Amad
 2. Select your target device or simulator
 3. Build and run the project (⌘+R)
 
-## API Documentation
-
-This app uses the Amadeus Flight Cheapest Date Search API:
-
-- **Endpoint**: `GET /v1/shopping/flight-dates`
-- **Base URL**: `https://test.api.amadeus.com/v1` (test environment)
-- **Authentication**: OAuth 2.0 Client Credentials
-
-### Supported Parameters
-
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `origin` | String | Yes | IATA code of origin airport |
-| `destination` | String | Yes | IATA code of destination airport |
-| `departureDate` | String | No | Single date or range (YYYY-MM-DD) |
-| `oneWay` | Boolean | No | true for one-way, false for round-trip |
-| `duration` | String | No | Trip duration in days (range supported) |
-| `nonStop` | Boolean | No | true for direct flights only |
-| `maxPrice` | Integer | No | Maximum price filter |
-| `viewBy` | String | No | Result grouping (DATE, DURATION, WEEK) |
-
-### Example Request
-
-```
-GET https://test.api.amadeus.com/v1/shopping/flight-dates
-?origin=MAD
-&destination=MUC
-&departureDate=2025-10-01,2025-10-31
-&oneWay=false
-&duration=3,7
-&nonStop=true
-&maxPrice=200
-&viewBy=DURATION
-```
-
 ## Project Structure
 
 ```
 offerFlight/
-├── Models/
-│   └── FlightDateModels.swift          # Data models for API responses
-├── Services/
-│   └── AmadeusAPIService.swift         # API service layer
-├── Views/
-│   ├── FlightSearchView.swift          # Main search interface
-│   └── FlightDateCard.swift            # Flight result card component
-├── Configuration/
-│   └── APIConfiguration.swift          # API configuration and credentials
-├── ContentView.swift                   # Main app view
-└── offerFlightApp.swift               # App entry point
+├── Configuration/          # API configuration files
+├── Models/                # Data models
+├── Services/              # API service classes
+├── ViewModels/            # MVVM view models
+├── Views/                 # SwiftUI views
+└── Assets.xcassets/       # App assets
 ```
 
-## Key Components
+## Recent Updates
 
-### FlightSearchView
-- Main search interface with all parameter inputs
-- Airport picker with popular destinations
-- Real-time search with loading states
-- Error handling and result display
+- ✅ Fixed FlightAware API authentication issues
+- ✅ Improved error handling for flight search
+- ✅ Enhanced user feedback for empty results
+- ✅ Added comprehensive flight tracking functionality
+- ✅ Integrated hotel search and weather services
 
-### AmadeusAPIService
-- OAuth 2.0 authentication handling
-- API request management
-- Token caching and refresh
-- Error handling and response parsing
+## API Services
 
-### FlightDateCard
-- Individual flight result display
-- Price, dates, and route information
-- Action buttons for detailed offers
+### FlightAware
+- Real-time flight tracking
+- Flight status updates
+- Route information
 
-## Error Handling
+### Amadeus
+- Flight search and booking
+- Airport and airline data
 
-The app handles various error scenarios:
-- Network connectivity issues
-- Invalid API credentials
-- Invalid search parameters
-- No results found
-- Server errors
+### Google Places
+- Hotel search and details
+- Location-based services
 
-## Popular Airports
+### OpenAI
+- AI-powered recommendations
+- Natural language processing
 
-The app includes a curated list of popular airports for easy selection:
-- European airports (MAD, BCN, MUC, FRA, LHR, CDG, etc.)
-- US airports (JFK, LAX, SFO, ORD, MIA, etc.)
-- Major international hubs
+### OpenWeather
+- Weather forecasts
+- Current conditions
 
-## Requirements
+## Contributing
 
-- iOS 15.0+
-- Xcode 14.0+
-- Swift 5.7+
-- Valid Amadeus API credentials
+1. Fork the repository
+2. Create a feature branch (`git checkout -b feature/amazing-feature`)
+3. Commit your changes (`git commit -m 'Add amazing feature'`)
+4. Push to the branch (`git push origin feature/amazing-feature`)
+5. Open a Pull Request
 
 ## License
 
-This project is for educational purposes. Please ensure you comply with Amadeus API terms of service when using their services.
+This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
 
 ## Support
 
-For issues related to:
-- **Amadeus API**: Contact Amadeus support
-- **App functionality**: Check the configuration and API credentials
-- **iOS development**: Refer to Apple's documentation
+If you encounter any issues or have questions, please open an issue on GitHub.
+
+---
+
+Built with ❤️ using SwiftUI

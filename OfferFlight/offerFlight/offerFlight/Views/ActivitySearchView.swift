@@ -9,6 +9,46 @@ import SwiftUI
 import WebKit
 import MapKit
 
+// MARK: - Activity Category
+
+enum ActivityCategory: String, CaseIterable {
+    case all = "All"
+    case museums = "Museums"
+    case tours = "Tours"
+    case food = "Food"
+    case passes = "Passes"
+    
+    var icon: String {
+        switch self {
+        case .all: return "square.grid.2x2"
+        case .museums: return "building.columns"
+        case .tours: return "map"
+        case .food: return "fork.knife"
+        case .passes: return "ticket"
+        }
+    }
+    
+    var keywords: [String] {
+        switch self {
+        case .all: return []
+        case .museums: return ["museum", "gallery", "exhibition", "art", "history", "cultural"]
+        case .tours: return ["tour", "walking", "guided", "sightseeing", "explore", "visit"]
+        case .food: return ["food", "restaurant", "dining", "cuisine", "cooking", "tasting", "culinary"]
+        case .passes: return ["pass", "ticket", "entry", "access", "admission", "skip"]
+        }
+    }
+    
+    var gradientColors: [Color] {
+        switch self {
+        case .all: return [.orange, .yellow]
+        case .museums: return [.blue, .green]
+        case .tours: return [.green, .yellow]
+        case .food: return [.purple, .pink]
+        case .passes: return [.yellow, .orange]
+        }
+    }
+}
+
 struct ActivitySearchView: View {
     @StateObject private var apiService = ActivityAPIService.shared
     @State private var searchParameters = ActivitySearchParameters()
@@ -29,7 +69,7 @@ struct ActivitySearchView: View {
             .navigationTitle("Tours & Activities")
             .navigationBarTitleDisplayMode(.large)
             .sheet(isPresented: $showingCityPicker) {
-                CityPickerView(selectedCity: $selectedCity, onCitySelected: { city in
+                ActivityCityPickerView(selectedCity: $selectedCity, onCitySelected: { city in
                     if let coordinates = ActivitySearchParameters.popularCities[city] {
                         searchParameters.latitude = coordinates.lat
                         searchParameters.longitude = coordinates.lon
@@ -193,6 +233,8 @@ struct ActivityResultsView: View {
     @State private var showingActivityDetail = false
     @State private var showingImageGallery = false
     @State private var selectedImages: [String] = []
+    @State private var selectedCategory: ActivityCategory = .all
+    @State private var filteredResults: [Activity] = []
     
     init(searchParameters: ActivitySearchParameters, cityName: String) {
         self.searchParameters = searchParameters
@@ -260,31 +302,42 @@ struct ActivityResultsView: View {
                                 .padding(.horizontal)
                         }
                         .padding()
-                    } else if let results = searchResults {
-                        // Header
-                        HStack {
-                            Text("Activities in \(cityName)")
-                                .font(.title3)
-                                .fontWeight(.bold)
+                        } else if let results = searchResults {
+                            // Header
+                            HStack {
+                                Text("Activities in \(cityName)")
+                                    .font(.title3)
+                                    .fontWeight(.bold)
+                                
+                                Spacer()
+                                
+                                Text("\(results.data.count)")
+                                    .font(.subheadline)
+                                    .foregroundColor(.white)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background(Color.blue)
+                                    .cornerRadius(12)
+                            }
+                            .padding(.horizontal)
+                            .padding(.bottom, 8)
                             
-                            Spacer()
-                            
-                            Text("\(results.data.count)")
-                                .font(.subheadline)
-                                .foregroundColor(.white)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 4)
-                                .background(Color.blue)
-                                .cornerRadius(12)
-                        }
-                        .padding(.horizontal)
-                        .padding(.bottom, 12)
+                            // Category Filters
+                            CategoryFilterView(selectedCategory: $selectedCategory, filteredResults: $filteredResults, allResults: results.data)
+                                .padding(.horizontal)
+                                .padding(.bottom, 12)
                         
                         // Activities List
                         ScrollView {
                             LazyVStack(spacing: 12) {
-                                ForEach(results.data) { activity in
-                                    ActivityCard(activity: activity)
+                                ForEach(filteredResults.isEmpty ? results.data : filteredResults) { activity in
+                                    ActivityCard(
+                                        activity: activity,
+                                        onCardTap: {
+                                            selectedActivity = activity
+                                            showingActivityDetail = true
+                                        }
+                                    )
                                 }
                             }
                             .padding(.horizontal)
@@ -381,20 +434,28 @@ struct ActivityMapView: UIViewRepresentable {
         mapView.showsUserLocation = false
         mapView.setRegion(region, animated: false)
         
-        // Register custom annotation views
+        // Register custom annotation views with clustering
         mapView.register(ActivityPillAnnotationView.self, forAnnotationViewWithReuseIdentifier: "ActivityPill")
+        mapView.register(ActivityClusterAnnotationView.self, forAnnotationViewWithReuseIdentifier: MKMapViewDefaultClusterAnnotationViewReuseIdentifier)
         
         return mapView
     }
     
     func updateUIView(_ mapView: MKMapView, context: Context) {
-        // Remove old annotations
-        mapView.removeAnnotations(mapView.annotations)
+        // Only update if activities have changed
+        let currentAnnotations = mapView.annotations.compactMap { $0 as? ActivityAnnotation }
+        let currentActivityIds = Set(currentAnnotations.map { $0.activity.id })
+        let newActivityIds = Set(activities.map { $0.id })
         
-        // Add new annotations
-        let annotations = activities.map { ActivityAnnotation(activity: $0) }
-        print("🗺️ Adding \(annotations.count) activity annotations to map")
-        mapView.addAnnotations(annotations)
+        if currentActivityIds != newActivityIds {
+            // Remove old annotations
+            mapView.removeAnnotations(currentAnnotations)
+            
+            // Add new annotations
+            let annotations = activities.map { ActivityAnnotation(activity: $0) }
+            print("🗺️ Adding \(annotations.count) activity annotations to map")
+            mapView.addAnnotations(annotations)
+        }
         
         // Update region if needed
         if mapView.region.center.latitude != region.center.latitude ||
@@ -416,17 +477,24 @@ struct ActivityMapView: UIViewRepresentable {
         
         func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) {
             parent.region = mapView.region
+            
+            // Force clustering update when region changes
+            DispatchQueue.main.async {
+                mapView.setNeedsDisplay()
+            }
         }
         
         func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
-            if let activityAnnotation = annotation as? ActivityAnnotation {
-                print("🗺️ Creating pill view for activity: \(activityAnnotation.activity.name)")
+            if let cluster = annotation as? MKClusterAnnotation {
+                let view = mapView.dequeueReusableAnnotationView(withIdentifier: MKMapViewDefaultClusterAnnotationViewReuseIdentifier, for: cluster) as! ActivityClusterAnnotationView
+                view.configure(with: cluster)
+                return view
+            } else if let activityAnnotation = annotation as? ActivityAnnotation {
                 let view = mapView.dequeueReusableAnnotationView(withIdentifier: "ActivityPill", for: activityAnnotation) as! ActivityPillAnnotationView
                 view.configure(with: activityAnnotation.activity)
                 view.onTap = { [weak self] in
                     self?.parent.onActivitySelected(activityAnnotation.activity)
                 }
-                print("🗺️ Pill view frame: \(view.frame)")
                 return view
             }
             
@@ -463,6 +531,8 @@ class ActivityAnnotation: NSObject, MKAnnotation {
 
 class ActivityPillAnnotationView: MKAnnotationView {
     var onTap: (() -> Void)?
+    private var blurView: UIVisualEffectView?
+    private var label: UILabel?
     
     override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
         super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
@@ -479,6 +549,9 @@ class ActivityPillAnnotationView: MKAnnotationView {
         frame = CGRect(x: 0, y: 0, width: 100, height: 40)
         centerOffset = CGPoint(x: 0, y: -20)
         
+        // Enable clustering
+        clusteringIdentifier = "activityCluster"
+        
         // Set transparent background
         backgroundColor = .clear
         layer.cornerRadius = 20
@@ -487,14 +560,33 @@ class ActivityPillAnnotationView: MKAnnotationView {
         layer.shadowOpacity = 0.3
         layer.shadowRadius = 4
         
-        // Add blur effect with reduced opacity
+        // Create blur view once and reuse
         let blurEffect = UIBlurEffect(style: .dark)
-        let blurView = UIVisualEffectView(effect: blurEffect)
-        blurView.frame = bounds
-        blurView.layer.cornerRadius = 20
-        blurView.clipsToBounds = true
-        blurView.alpha = 0.7 // Reduced opacity for better blur effect
-        addSubview(blurView)
+        blurView = UIVisualEffectView(effect: blurEffect)
+        blurView?.frame = bounds
+        blurView?.layer.cornerRadius = 20
+        blurView?.clipsToBounds = true
+        blurView?.alpha = 0.7
+        if let blurView = blurView {
+            addSubview(blurView)
+        }
+        
+        // Create label once and reuse
+        label = UILabel()
+        label?.textAlignment = .center
+        label?.font = .systemFont(ofSize: 14, weight: .medium)
+        label?.numberOfLines = 2
+        label?.textColor = .systemGreen
+        if let label = label {
+            addSubview(label)
+            label.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
+                label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
+                label.topAnchor.constraint(equalTo: topAnchor, constant: 8),
+                label.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8)
+            ])
+        }
         
         // Add tap gesture
         let tapGesture = UITapGestureRecognizer(target: self, action: #selector(pillTapped))
@@ -504,26 +596,11 @@ class ActivityPillAnnotationView: MKAnnotationView {
     }
     
     func configure(with activity: Activity) {
-        print("🔧 Configuring pill for: \(activity.name)")
+        // Ensure clustering is enabled
+        clusteringIdentifier = "activityCluster"
         
-        // Remove existing subviews except blur view
-        subviews.forEach { subview in
-            if !(subview is UIVisualEffectView) {
-                subview.removeFromSuperview()
-            }
-        }
-        
-        // Update blur view frame
-        if let blurView = subviews.first(where: { $0 is UIVisualEffectView }) {
-            blurView.frame = bounds
-        }
-        
-        // Create a simple label
-        let label = UILabel()
-        label.textAlignment = .center
-        label.font = .systemFont(ofSize: 14, weight: .medium)
-        label.numberOfLines = 2
-        label.textColor = .systemGreen
+        // Update blur view frame if needed
+        blurView?.frame = bounds
         
         // Set text based on available data
         var text = ""
@@ -540,30 +617,87 @@ class ActivityPillAnnotationView: MKAnnotationView {
             text = "Activity"
         }
         
-        label.text = text
-        
-        // Add label to view with reduced left/right padding
-        addSubview(label)
-        label.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
-            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
-            label.topAnchor.constraint(equalTo: topAnchor, constant: 8),
-            label.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8)
-        ])
-        
-        print("🔧 Pill configured with text: \(text)")
+        label?.text = text
     }
     
     @objc private func pillTapped() {
-        print("🔧 Pill tapped!")
         onTap?()
     }
 }
 
-// MARK: - City Picker View
+// MARK: - Activity Cluster Annotation View
 
-struct CityPickerView: View {
+class ActivityClusterAnnotationView: MKAnnotationView {
+    private var blurView: UIVisualEffectView?
+    private var label: UILabel?
+    
+    override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
+        super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
+        setupClusterView()
+    }
+    
+    required init?(coder aDecoder: NSCoder) {
+        super.init(coder: aDecoder)
+        setupClusterView()
+    }
+    
+    private func setupClusterView() {
+        // Set frame and appearance
+        frame = CGRect(x: 0, y: 0, width: 60, height: 60)
+        centerOffset = CGPoint(x: 0, y: -30)
+        
+        // Set transparent background
+        backgroundColor = .clear
+        layer.cornerRadius = 30
+        layer.shadowColor = UIColor.black.cgColor
+        layer.shadowOffset = CGSize(width: 0, height: 2)
+        layer.shadowOpacity = 0.3
+        layer.shadowRadius = 4
+        
+        // Create blur view once and reuse
+        let blurEffect = UIBlurEffect(style: .dark)
+        blurView = UIVisualEffectView(effect: blurEffect)
+        blurView?.frame = bounds
+        blurView?.layer.cornerRadius = 30
+        blurView?.clipsToBounds = true
+        blurView?.alpha = 0.8
+        if let blurView = blurView {
+            addSubview(blurView)
+        }
+        
+        // Create label once and reuse
+        label = UILabel()
+        label?.textAlignment = .center
+        label?.font = .systemFont(ofSize: 16, weight: .bold)
+        label?.textColor = .systemGreen
+        if let label = label {
+            addSubview(label)
+            label.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                label.centerXAnchor.constraint(equalTo: centerXAnchor),
+                label.centerYAnchor.constraint(equalTo: centerYAnchor)
+            ])
+        }
+        
+        canShowCallout = false
+    }
+    
+    func configure(with cluster: MKClusterAnnotation) {
+        // Update blur view frame if needed
+        blurView?.frame = bounds
+        
+        // Set count text
+        let count = cluster.memberAnnotations.count
+        label?.text = "\(count)"
+        
+        // Ensure proper clustering behavior
+        canShowCallout = false
+    }
+}
+
+// MARK: - Activity City Picker View
+
+struct ActivityCityPickerView: View {
     @Binding var selectedCity: String
     let onCitySelected: (String) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -633,6 +767,7 @@ struct CityPickerView: View {
 
 struct ActivityCard: View {
     let activity: Activity
+    let onCardTap: () -> Void
     @State private var currentImageIndex = 0
     @State private var showingImageGallery = false
     
@@ -668,21 +803,6 @@ struct ActivityCard: View {
                         .tabViewStyle(PageTabViewStyle(indexDisplayMode: .automatic))
                         .frame(height: 200)
                         .cornerRadius(12)
-                    
-                    // Image Counter
-                    if pictures.count > 1 {
-                        HStack {
-                            Spacer()
-                            Text("\(currentImageIndex + 1) of \(pictures.count)")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 4)
-                                .background(Color.black.opacity(0.6))
-                                .cornerRadius(8)
-                        }
-                        .padding(.horizontal)
-                    }
                 }
             } else {
                 // Placeholder when no images
@@ -753,8 +873,7 @@ struct ActivityCard: View {
                         .lineLimit(3)
                 }
                 
-                // Duration and Location
-                HStack {
+                    // Duration
                     if let duration = activity.minimumDuration, !duration.isEmpty {
                         HStack(spacing: 4) {
                             Image(systemName: "clock")
@@ -766,19 +885,6 @@ struct ActivityCard: View {
                                 .foregroundColor(.secondary)
                         }
                     }
-                    
-                    Spacer()
-                    
-                    HStack(spacing: 4) {
-                        Image(systemName: "location")
-                            .foregroundColor(.blue)
-                            .font(.caption)
-                        
-                        Text("Lat: \(activity.geoCode.latitude, specifier: "%.4f"), Lon: \(activity.geoCode.longitude, specifier: "%.4f")")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                    }
-                }
                 
             }
         }
@@ -790,11 +896,8 @@ struct ActivityCard: View {
                 .stroke(Color.gray.opacity(0.2), lineWidth: 1)
         )
         .onTapGesture {
-            // Open booking link when card is tapped
-            if let bookingLink = activity.bookingLink, !bookingLink.isEmpty,
-               let url = URL(string: bookingLink) {
-                UIApplication.shared.open(url)
-            }
+            // Show detailed activity info in bottom sheet
+            onCardTap()
         }
         .sheet(isPresented: $showingImageGallery) {
             if let pictures = activity.pictures {
@@ -811,13 +914,28 @@ struct ActivityDetailSheet: View {
     let onImageTap: ([String]) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var currentImageIndex = 0
+    @State private var detailedActivity: Activity?
+    @State private var isLoadingDetails = false
+    @StateObject private var apiService = ActivityAPIService.shared
     
     var body: some View {
         NavigationView {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
+                    // Loading indicator for detailed info
+                    if isLoadingDetails {
+                        HStack {
+                            ProgressView()
+                                .scaleEffect(0.8)
+                            Text("Loading detailed information...")
+                                .font(.subheadline)
+                                .foregroundColor(.secondary)
+                        }
+                        .padding()
+                    }
+                    
                     // Image Carousel
-                    if let pictures = activity.pictures, !pictures.isEmpty {
+                    if let pictures = (detailedActivity?.pictures ?? activity.pictures), !pictures.isEmpty {
                         VStack(spacing: 8) {
                             TabView(selection: $currentImageIndex) {
                                 ForEach(Array(pictures.enumerated()), id: \.offset) { index, imageURL in
@@ -867,12 +985,12 @@ struct ActivityDetailSheet: View {
                         // Title and Rating
                         HStack(alignment: .top, spacing: 12) {
                             VStack(alignment: .leading, spacing: 8) {
-                                Text(activity.name)
+                                Text(detailedActivity?.name ?? activity.name)
                                     .font(.title2)
                                     .fontWeight(.bold)
                                     .foregroundColor(.primary)
                                 
-                                if let rating = activity.rating, !rating.isEmpty {
+                                if let rating = detailedActivity?.rating ?? activity.rating, !rating.isEmpty {
                                     HStack(spacing: 6) {
                                         Image(systemName: "star.fill")
                                             .foregroundColor(.yellow)
@@ -888,7 +1006,7 @@ struct ActivityDetailSheet: View {
                             
                             Spacer()
                             
-                            if let price = activity.price {
+                            if let price = detailedActivity?.price ?? activity.price {
                                 VStack(alignment: .trailing, spacing: 4) {
                                     Text("From")
                                         .font(.caption)
@@ -901,8 +1019,13 @@ struct ActivityDetailSheet: View {
                             }
                         }
                         
-                        // Description
-                        if let shortDescription = activity.shortDescription {
+                        // Description - Show detailed description if available
+                        if let detailedDescription = detailedActivity?.description, !detailedDescription.isEmpty {
+                            Text(detailedDescription.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression))
+                                .font(.body)
+                                .foregroundColor(.secondary)
+                                .lineLimit(nil)
+                        } else if let shortDescription = detailedActivity?.shortDescription ?? activity.shortDescription {
                             Text(shortDescription)
                                 .font(.body)
                                 .foregroundColor(.secondary)
@@ -914,33 +1037,21 @@ struct ActivityDetailSheet: View {
                                 .lineLimit(nil)
                         }
                         
-                        // Duration and Location
-                        VStack(alignment: .leading, spacing: 8) {
-                            if let duration = activity.minimumDuration, !duration.isEmpty {
-                                HStack(spacing: 8) {
-                                    Image(systemName: "clock")
-                                        .foregroundColor(.blue)
-                                        .font(.subheadline)
-                                    
-                                    Text("Duration: \(duration)")
-                                        .font(.subheadline)
-                                        .foregroundColor(.secondary)
-                                }
-                            }
-                            
+                        // Duration
+                        if let duration = detailedActivity?.minimumDuration ?? activity.minimumDuration, !duration.isEmpty {
                             HStack(spacing: 8) {
-                                Image(systemName: "location")
+                                Image(systemName: "clock")
                                     .foregroundColor(.blue)
                                     .font(.subheadline)
                                 
-                                Text("Lat: \(activity.geoCode.latitude, specifier: "%.4f"), Lon: \(activity.geoCode.longitude, specifier: "%.4f")")
+                                Text("Duration: \(duration)")
                                     .font(.subheadline)
                                     .foregroundColor(.secondary)
                             }
                         }
                         
                         // Book Now Button
-                        if let bookingLink = activity.bookingLink, !bookingLink.isEmpty {
+                        if let bookingLink = detailedActivity?.bookingLink ?? activity.bookingLink, !bookingLink.isEmpty {
                             Button(action: {
                                 if let url = URL(string: bookingLink) {
                                     UIApplication.shared.open(url)
@@ -971,6 +1082,26 @@ struct ActivityDetailSheet: View {
                         dismiss()
                     }
                 }
+            }
+            .task {
+                await fetchDetailedActivity()
+            }
+        }
+    }
+    
+    private func fetchDetailedActivity() async {
+        isLoadingDetails = true
+        
+        do {
+            let detailed = try await apiService.getActivity(activityId: activity.id)
+            await MainActor.run {
+                self.detailedActivity = detailed
+                self.isLoadingDetails = false
+            }
+        } catch {
+            print("❌ Failed to fetch detailed activity: \(error)")
+            await MainActor.run {
+                self.isLoadingDetails = false
             }
         }
     }
@@ -1154,25 +1285,74 @@ struct WebView: UIViewRepresentable {
     }
 }
 
-// MARK: - View Extensions
+// MARK: - Category Filter View
 
-extension View {
-    func cornerRadius(_ radius: CGFloat, corners: UIRectCorner) -> some View {
-        clipShape(RoundedCorner(radius: radius, corners: corners))
+struct CategoryFilterView: View {
+    @Binding var selectedCategory: ActivityCategory
+    @Binding var filteredResults: [Activity]
+    let allResults: [Activity]
+    
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 12) {
+                ForEach(ActivityCategory.allCases, id: \.self) { category in
+                    CategoryFilterChip(
+                        category: category,
+                        isSelected: selectedCategory == category,
+                        onTap: {
+                            selectedCategory = category
+                            filterActivities()
+                        }
+                    )
+                }
+            }
+            .padding(.horizontal, 4)
+        }
+    }
+    
+    private func filterActivities() {
+        if selectedCategory == .all {
+            filteredResults = []
+        } else {
+            filteredResults = allResults.filter { activity in
+                let searchText = "\(activity.name) \(activity.shortDescription ?? "") \(activity.description ?? "")".lowercased()
+                return selectedCategory.keywords.contains { keyword in
+                    searchText.contains(keyword.lowercased())
+                }
+            }
+        }
     }
 }
 
-struct RoundedCorner: Shape {
-    var radius: CGFloat = .infinity
-    var corners: UIRectCorner = .allCorners
+// MARK: - Category Filter Chip
+
+struct CategoryFilterChip: View {
+    let category: ActivityCategory
+    let isSelected: Bool
+    let onTap: () -> Void
     
-    func path(in rect: CGRect) -> Path {
-        let path = UIBezierPath(
-            roundedRect: rect,
-            byRoundingCorners: corners,
-            cornerRadii: CGSize(width: radius, height: radius)
-        )
-        return Path(path.cgPath)
+    var body: some View {
+        Button(action: onTap) {
+            VStack(spacing: 8) {
+                // Large gradient icon
+                Image(systemName: category.icon)
+                    .font(.system(size: 32, weight: .medium))
+                    .foregroundStyle(
+                        LinearGradient(
+                            colors: category.gradientColors,
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                
+                // Text label
+                Text(category.rawValue.uppercased())
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundColor(.primary)
+            }
+            .frame(width: 80, height: 80)
+        }
+        .buttonStyle(PlainButtonStyle())
     }
 }
 

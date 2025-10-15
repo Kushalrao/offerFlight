@@ -169,7 +169,7 @@ struct FlightDateCard: View {
     
         private func airportName(for code: String) -> String {
             if let location = dictionaries.locations[code] {
-                return location.cityCode ?? code
+                return location.cityCode
             }
             return code
         }
@@ -226,18 +226,12 @@ struct FlightDateCard: View {
                 total: "180.00",
                 base: "150.00",
                 fees: nil,
-                taxes: nil,
-                refundableTaxes: nil,
                 grandTotal: nil,
-                billingCurrency: nil,
-                margin: nil
+                billingCurrency: nil
             ),
             pricingOptions: PricingOptions(
                 fareType: ["PUBLISHED"],
-                includedCheckedBagsOnly: true,
-                refundableFare: nil,
-                noRestrictionFare: nil,
-                noPenaltyFare: nil
+                includedCheckedBagsOnly: true
             ),
             validatingAirlineCodes: ["LH"],
             travelerPricings: []
@@ -253,6 +247,6 @@ struct FlightDateCard: View {
             carriers: nil
         )
     
-    return FlightDateCard(flightOffer: sampleFlightOffer, dictionaries: sampleDictionaries)
+    FlightDateCard(flightOffer: sampleFlightOffer, dictionaries: sampleDictionaries)
         .padding()
 }

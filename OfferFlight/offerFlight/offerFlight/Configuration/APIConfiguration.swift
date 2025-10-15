@@ -72,4 +72,13 @@ struct APIConfiguration {
         }
         return amadeusAPISecret
     }
+    
+    // MARK: - SearchAPI Configuration (for Google Hotels)
+    
+    static let searchAPIKey = "6cC7Unyz821vkX5RGxasUENL"
+    static let searchAPIBaseURL = "https://www.searchapi.io/api/v1/search"
+    
+    static func getSearchAPIKey() -> String {
+        return searchAPIKey
+    }
 }

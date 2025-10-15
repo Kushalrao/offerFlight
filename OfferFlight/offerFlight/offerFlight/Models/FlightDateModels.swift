@@ -48,7 +48,7 @@ struct Segment: Codable {
     let duration: String
     let id: String
     let numberOfStops: Int
-    let blacklistedInEU: Bool
+    let blacklistedInEU: Bool?
     let co2Emissions: [Co2Emission]?
 }
 
@@ -77,11 +77,8 @@ struct ExtendedPrice: Codable {
     let total: String
     let base: String
     let fees: [Fee]?
-    let taxes: [Tax]?
-    let refundableTaxes: String?
     let grandTotal: String?
     let billingCurrency: String?
-    let margin: String?
     
     var formattedPrice: String {
         return "\(currency) \(total)"
@@ -93,70 +90,39 @@ struct Fee: Codable {
     let type: String
 }
 
-struct Tax: Codable {
-    let amount: String
-    let code: String
-}
-
-struct Price: Codable {
-    let currency: String
-    let total: String
-    let base: String
-    let fees: [Fee]?
-    let taxes: [Tax]?
-    let refundableTaxes: String?
-}
-
 struct PricingOptions: Codable {
-    let fareType: [String]?
-    let includedCheckedBagsOnly: Bool?
-    let refundableFare: Bool?
-    let noRestrictionFare: Bool?
-    let noPenaltyFare: Bool?
+    let fareType: [String]
+    let includedCheckedBagsOnly: Bool
 }
 
 struct TravelerPricing: Codable {
     let travelerId: String
     let fareOption: String
     let travelerType: String
-    let associatedAdultId: String?
-    let price: Price
+    let price: FlightPrice
     let fareDetailsBySegment: [FareDetailsBySegment]
+}
+
+struct FlightPrice: Codable {
+    let currency: String
+    let total: String
+    let base: String
 }
 
 struct FareDetailsBySegment: Codable {
     let segmentId: String
-    let cabin: String?
-    let fareBasis: String?
+    let cabin: String
+    let fareBasis: String
     let brandedFare: String?
-    let `class`: String?
-    let isAllotment: Bool?
+    let brandedFareLabel: String?
+    let `class`: String
     let includedCheckedBags: BaggageAllowance?
-    let additionalServices: AdditionalServices?
 }
 
 struct BaggageAllowance: Codable {
     let quantity: Int?
     let weight: Int?
     let weightUnit: String?
-}
-
-struct AdditionalServices: Codable {
-    let chargeableCheckedBags: ChargeableCheckedBags?
-    let chargeableSeat: ChargeableSeat?
-    let otherServices: [String]?
-}
-
-struct ChargeableCheckedBags: Codable {
-    let id: String
-    let quantity: Int?
-    let weight: Int?
-    let weightUnit: String?
-}
-
-struct ChargeableSeat: Codable {
-    let id: String
-    let number: String?
 }
 
 struct Dictionaries: Codable {
@@ -167,28 +133,17 @@ struct Dictionaries: Codable {
 }
 
 struct LocationValue: Codable {
-    let cityCode: String?
-    let countryCode: String?
+    let cityCode: String
+    let countryCode: String
 }
 
 struct CollectionMeta: Codable {
     let count: Int
-    let oneWayCombinations: [OneWayCombination]?
     let links: CollectionLinks?
-}
-
-struct OneWayCombination: Codable {
-    let originDestinationId: String
-    let flightOfferIds: [String]
 }
 
 struct CollectionLinks: Codable {
     let `self`: String?
-    let next: String?
-    let previous: String?
-    let last: String?
-    let first: String?
-    let up: String?
 }
 
 struct Warning: Codable {
@@ -202,7 +157,6 @@ struct Warning: Codable {
 struct WarningSource: Codable {
     let parameter: String?
     let pointer: String?
-    let example: String?
 }
 
 // MARK: - Search Parameters Model
@@ -220,7 +174,7 @@ struct FlightSearchParameters {
     var nonStop: Bool = false
     var maxPrice: Int?
     var max: Int = 10
-    var currencyCode: String = "USD" // Default to USD
+    var currencyCode: String = "USD"
     
     var isValid: Bool {
         return !origin.isEmpty && !destination.isEmpty && !departureDate.isEmpty
@@ -260,9 +214,7 @@ struct FlightSearchParameters {
             params.append(URLQueryItem(name: "maxPrice", value: String(maxPrice)))
         }
         
-        // Add currency code
         params.append(URLQueryItem(name: "currencyCode", value: currencyCode))
-        
         params.append(URLQueryItem(name: "max", value: String(max)))
         
         return params
@@ -273,7 +225,6 @@ struct FlightSearchParameters {
 
 enum FlightAPIError: Error, LocalizedError {
     case invalidURL
-    case noData
     case decodingError
     case networkError(Error)
     case serverError(Int, String)
@@ -283,19 +234,17 @@ enum FlightAPIError: Error, LocalizedError {
     var errorDescription: String? {
         switch self {
         case .invalidURL:
-            return "Invalid URL"
-        case .noData:
-            return "No data received"
+            return "The URL for the API request is invalid."
         case .decodingError:
-            return "Failed to decode response"
+            return "Failed to decode the API response."
         case .networkError(let error):
             return "Network error: \(error.localizedDescription)"
-        case .serverError(let code, let message):
-            return "Server error \(code): \(message)"
+        case .serverError(let statusCode, let message):
+            return "Server error \(statusCode): \(message)"
         case .noResults:
-            return "No flights found for the given criteria"
+            return "No flights found for the given search criteria."
         case .invalidParameters:
-            return "Invalid search parameters"
+            return "Please provide valid search parameters."
         }
     }
 }
